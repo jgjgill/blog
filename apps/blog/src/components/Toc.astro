@@ -55,7 +55,12 @@ const filtered = headings.filter((h) => h.depth <= 3);
         class="grid transition-[grid-template-rows] duration-300 ease-in-out"
         style="grid-template-rows: 0fr"
       >
-        <ul class="min-h-0 overflow-hidden">
+        <!-- 목차가 화면보다 길면 본문 대신 목차 안에서 스크롤되도록 높이를 화면 안으로 제한한다 -->
+        <ul
+          id="toc-scroll"
+          class="min-h-0"
+          style="max-height: calc(100dvh - 6rem); overflow-y: auto; overscroll-behavior: contain;"
+        >
           <div class="px-4 pb-3 space-y-1">
             {filtered.map((h) => (
               <li style={`padding-left: ${(h.depth - 2) * 0.75}rem`}>
@@ -95,6 +100,7 @@ const filtered = headings.filter((h) => h.depth <= 3);
 
     // 토글 열기/닫기
     let isOpen = false;
+    let activeSlug = "";
 
     function setOpen(open: boolean) {
       isOpen = open;
@@ -102,6 +108,23 @@ const filtered = headings.filter((h) => h.depth <= 3);
       chevronEl.style.transform = open ? "" : "rotate(180deg)";
       currentLabelEl.classList.toggle("hidden", open);
       toggleEl.setAttribute("aria-expanded", String(open));
+
+      // 펼칠 때 지금 읽는 섹션이 목차 안에서 보이도록 맞춘다
+      if (open && activeSlug) {
+        const scroller = document.getElementById("toc-scroll");
+        const activeLink = toc?.querySelector<HTMLElement>(
+          `[data-toc-slug="${activeSlug}"]`
+        );
+        if (scroller && activeLink) {
+          // 펼치는 애니메이션 중에는 높이가 0부터 커지므로, 다 펼쳐진 높이(max-height)를 기준으로 가운데에 둔다
+          const fullHeight = parseFloat(getComputedStyle(scroller).maxHeight);
+          const linkTop =
+            activeLink.getBoundingClientRect().top -
+            scroller.getBoundingClientRect().top +
+            scroller.scrollTop;
+          scroller.scrollTop = linkTop - fullHeight / 2;
+        }
+      }
     }
 
     setOpen(false);
@@ -127,8 +150,6 @@ const filtered = headings.filter((h) => h.depth <= 3);
     const headingEls = Array.from(links)
       .map((l) => document.getElementById(l.dataset.tocSlug ?? ""))
       .filter((el): el is HTMLElement => el !== null);
-
-    let activeSlug = "";
 
     const observer = new IntersectionObserver(
       (entries) => {
