@@ -1,0 +1,4 @@
+# 이 파일은 "격리" 목적입니다.
+# 루트 workspace 와 분리해, 여기서 설치해도 루트 pnpm-lock.yaml 이 바뀌지 않게 합니다.
+packages:
+  - '.'
