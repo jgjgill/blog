@@ -1,0 +1,270 @@
+---
+title: "컴포넌트보다 오래 살아야 하는 상태는 어디에 둘까"
+description: "화면을 떠나도 계속되어야 하는 일의 상태를, 컴포넌트와 비즈니스 로직의 생명주기로 나눠 살펴봅니다."
+date: "2026-12-26"
+category: "development"
+thumbnail: "./images/state-that-outlives-component-thumbnail.webp"
+thumbnail_alt: "브라우저 창 속 빈 테이블과 의자는 조각나 사라지고, 옆의 커피 머신은 계속 커피를 내리고 있다"
+---
+
+import UploadDemo from "../../../../components/mdx/UploadDemo";
+
+{/*
+확정: 카페 주문 비유는 Callout과 이미지에만 쓴다. 본문은 개념만 설명한다 (테이블 = 화면, 만들어지는 커피 = 작업, 카운터의 주문판 = 컴포넌트 밖의 상태)
+확정: 강조색은 카라멜 #c87828 + 옅은 베이지 #f0c88c (썸네일의 커피 색). "화면을 떠나도 계속 살아 있는 작업과 그 상태"에만 칠한다
+*/}
+
+<Callout>자리를 떠나도, 주문한 커피는 계속 만들어지고 있다.</Callout>
+
+## 화면을 떠나도 계속되어야 하는 일
+
+![손님이 빈 테이블을 뒤로하고 떠나는 동안 바리스타가 카운터에서 잔에 커피를 붓는 모습](./images/1-order-keeps-going.webp)
+
+컴포넌트는 화면에서 사라지면 생명주기가 끝난다. 하지만 컴포넌트에서 시작한 비즈니스 로직까지 항상 함께 끝나야 하는 것은 아니다. 사용자가 다른 페이지로 이동하더라도 계속되어야 하는 일이 존재한다.
+
+| 상황         | 화면을 떠나도 계속되어야 하는 일 | 돌아왔을 때 보여야 하는 상태 |
+| ------------ | -------------------------------- | ---------------------------- |
+| 파일 업로드  | 파일 전송                        | 진행률, 성공과 실패          |
+| 결제         | 승인 요청                        | 처리 중, 완료, 실패          |
+| AI 답변 생성 | 답변 받기                        | 지금까지 받은 내용           |
+| 음악 재생    | 재생                             | 현재 곡과 위치               |
+
+파일 업로드를 예로 들어보자. 파일을 올리는 중에 앱 안의 다른 페이지로 이동했다가 돌아오는 상황이다. 이때 필요한 것은 두 가지다.
+
+1. 페이지를 떠나도 업로드는 계속되어야 한다.
+2. 다시 돌아오면 진행률을 이어서 볼 수 있어야 한다.
+
+비슷해 보이지만 서로 다른 요구사항이다. 첫 번째는 **일이 계속되는지**, 두 번째는 **그 일의 상태가 남아 있는지**를 묻는다.
+
+## 컴포넌트와 비즈니스 로직의 생명주기
+
+컴포넌트의 생명주기는 화면에 나타나는 마운트에서 시작해, 화면에서 사라지는 언마운트로 끝난다. 그 사이에 state와 props가 바뀌면 업데이트된다.
+
+비즈니스 로직에도 시작과 끝이 있다. 파일 업로드라면 전송을 시작할 때부터 성공, 실패, 취소 중 하나로 끝날 때까지다. **비즈니스 로직만의 생명주기가 별도로 존재한다.**
+
+|                  | 컴포넌트             | 비즈니스 로직 (업로드) |
+| ---------------- | -------------------- | ---------------------- |
+| 시작             | 마운트               | 업로드 시작            |
+| 끝               | 언마운트             | 성공, 실패, 취소       |
+| 끝을 정하는 기준 | 화면에 필요한가      | 일이 끝났는가          |
+
+두 생명주기가 항상 달라야 하는 것은 아니다. 검색어 자동완성 같은 경우 검색창이 사라지면 결과를 쓸 곳도 없어져서 함께 끝나도 된다. 반면 업로드는 화면이 사라져도 끝까지 진행되어야 한다.
+
+![컴포넌트는 페이지를 이동할 때 언마운트되고 돌아왔을 때 새로 마운트되지만, 업로드는 그 사이 화면이 없는 동안에도 계속 진행된다](./images/2-two-lifecycles.webp)
+
+페이지를 이동해도 업로드는 아직 끝나지 않았다. 그런데 돌아왔을 때 나타나는 것은 이전 컴포넌트가 아니라 **새로 마운트된 컴포넌트**다.
+
+그렇다면 그 사이 바뀐 진행률은 어디에 있어야 할까?
+
+## useState에 두면 무엇이 사라질까
+
+가장 먼저 떠올릴 수 있는 방법은 진행률을 `useState`에 두는 것이다.
+
+```tsx {2,6}
+function UploadPage() {
+  const [progress, setProgress] = useState<number | null>(null);
+
+  const handleUpload = async (file: File) => {
+    setProgress(0);
+    await uploadFile(file, { onProgress: setProgress });
+  };
+
+  return <UploadView progress={progress} onUpload={handleUpload} />;
+}
+```
+
+화면에 머무는 동안에는 잘 동작한다. 업로드 중에 페이지를 떠났다가 돌아와 보자.
+
+<UploadDemo client:visible />
+
+업로드는 계속되지만 돌아온 화면에는 진행률이 없다.
+
+| 요구사항                                        | 결과       |
+| ----------------------------------------------- | ---------- |
+| 페이지를 떠나도 업로드는 계속되어야 한다        | 만족       |
+| 다시 돌아오면 진행률을 이어서 볼 수 있어야 한다 | **불만족** |
+
+업로드가 계속되는 이유는 이미 실행된 `uploadFile`이 컴포넌트에 속하지 않기 때문이다. 따로 취소하지 않는 한 컴포넌트가 언마운트되어도 멈추지 않는다.
+
+반면 `progress`는 컴포넌트에 속한 값이다. 언마운트되면 함께 사라지고, 그 뒤에 `setProgress`를 호출해도 반영할 화면이 없다. 돌아왔을 때는 새로 마운트된 컴포넌트가 초깃값인 `null`부터 다시 시작한다.
+
+`useRef`나 `useMemo`로 바꿔도 마찬가지다. **훅의 종류가 아니라, 값의 주인이 컴포넌트라는 점이 문제다.**
+
+## 상태를 컴포넌트 밖에 두기
+
+![빈 테이블 너머 카운터에 걸린 주문표에 커피 아이콘과 절반쯤 채워진 진행 막대가 남아 있다](./images/4-order-board.webp)
+
+진행률이 컴포넌트보다 오래 살아야 한다면, 컴포넌트보다 오래 사는 곳에 두어야 한다.
+
+페이지보다 오래 사는 부모로 올릴 수도 있다. 다만 이때도 상태의 수명은 그 부모 컴포넌트에 묶인다.
+
+그런데 **이 상태가 컴포넌트에 의존하는 것이 정말 적절할까?**
+
+업로드의 끝을 정하는 것은 화면 구조가 아니라 성공, 실패, 취소다. 필요한 것은 더 오래 사는 컴포넌트가 아니라 **컴포넌트에 의존하지 않는 상태**다.
+
+```ts title="uploadService.ts" {1,6,8}
+let progress: number | null = null;
+
+export const uploadService = {
+  getProgress: () => progress,
+  async upload(file: File) {
+    progress = 0;
+    await uploadFile(file, {
+      onProgress: (percent) => { progress = percent; },
+    });
+  },
+};
+```
+
+`progress`와 `upload`를 함께 컴포넌트 밖으로 옮겼다.
+
+![이전에는 UploadPage가 화면, progress, upload를 모두 가져 언마운트되면 진행률도 사라졌다. 이후에는 progress와 upload를 uploadService로 옮겨, 화면이 언마운트되어도 남아 있다](./images/4-move-state-outside.webp)
+
+모듈의 변수는 컴포넌트가 언마운트되어도 사라지지 않는다. 컴포넌트에는 화면을 그리는 일만 남는다.
+
+```tsx {2}
+function UploadPage() {
+  const progress = uploadService.getProgress();
+
+  return <UploadView progress={progress} onUpload={uploadService.upload} />;
+}
+```
+
+이제 페이지로 돌아오면 진행률을 읽을 수 있다. 그런데 화면은 돌아온 순간의 값에 멈춰 있다. `progress`는 React의 상태(state)가 아니기 때문에, **값이 바뀌어도 React는 그 사실을 알지 못한다.**
+
+## 밖에 둔 상태를 화면에서 읽기
+
+![테이블에서 진동벨이 울리고, 카운터에 걸린 주문표의 진행 막대는 거의 다 채워져 있다](./images/5-order-pager.webp)
+
+화면이 바뀌려면 React가 두 가지를 알아야 한다. **언제 바뀌었는지**와 **지금 값이 무엇인지**다. 지금 값은 `getProgress`로 읽을 수 있으니, 바뀌었다고 알려주는 `subscribe`를 추가해보자.
+
+```ts title="uploadService.ts" {2,4-7,11-14}
+let progress: number | null = null;
+const listeners = new Set<() => void>();
+
+const setProgress = (next: number | null) => {
+  progress = next;
+  listeners.forEach((listener) => listener());
+};
+
+export const uploadService = {
+  getProgress: () => progress,
+  subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  },
+  async upload(file: File) {
+    setProgress(0);
+    await uploadFile(file, { onProgress: setProgress });
+  },
+};
+```
+
+이제 `useSyncExternalStore`에 두 함수를 넘긴다. `uploadService`처럼 React 밖(external)에 있는 저장소(store)의 값을 화면에서 읽을 때 쓰는 훅이다.
+
+```tsx {2-5}
+function UploadPage() {
+  const progress = useSyncExternalStore(
+    uploadService.subscribe, // 언제 바뀌었는지
+    uploadService.getProgress, // 지금 값이 무엇인지
+  );
+
+  return <UploadView progress={progress} onUpload={uploadService.upload} />;
+}
+```
+
+같은 상황을 다시 확인해보자.
+
+<UploadDemo owner="service" client:visible />
+
+이번에는 돌아온 화면에서도 진행률이 이어진다. 요구사항 두 가지를 모두 만족한다.
+
+컴포넌트가 언마운트되면 구독은 끝난다. 하지만 `progress`와 업로드는 끝나지 않는다. 다시 마운트된 컴포넌트는 새로 구독하고 지금 값을 읽는다.
+
+진행률이 유지되는 것은 `useSyncExternalStore` 덕분이 아니다. **상태를 오래 살게 하는 것은 저장 위치이고, `useSyncExternalStore`는 그 상태를 화면에 보여주는 방법이다.**
+
+### effect로 구독하면 안 될까?
+
+`useEffect`에서 구독하고 값을 `useState`에 복사해도 화면은 바뀐다. 다만 두 훅은 역할이 다르다.
+
+|                  | `useEffect`                      | `useSyncExternalStore`      |
+| ---------------- | -------------------------------- | --------------------------- |
+| 역할             | 컴포넌트를 외부와 동기화한다     | 외부의 값을 읽는다          |
+| 화면에 쓰는 값   | state에 복사한 값                | 외부에서 직접 읽은 값       |
+| 예시             | 업로드 중에 탭을 닫으려 하면 경고하기   | 진행률을 화면에 보여주기    |
+
+effect는 화면을 그린 뒤에 실행된다. 그 사이에 원본이 바뀌면, 복사한 값은 effect가 다시 맞춰주기 전까지 원본과 어긋난다.
+
+그렇다고 렌더링 중에 외부의 값을 그냥 읽으면, React가 화면을 나눠 그리는 도중에 값이 바뀌었을 때 한 화면에 이전 값과 새 값이 섞일 수 있다. 이를 **tearing**이라고 한다. `useSyncExternalStore`는 외부의 값을 직접 읽으면서도 이 문제를 막아준다.
+
+## 밖에 둘 때 함께 챙겨야 하는 것
+
+![손님이 떠난 빈 테이블 너머로 카운터에는 진행 막대가 가득 찬 주문표 여러 장이 한 집게에 겹쳐 걸려 있다](./images/6-order-cleanup.webp)
+
+컴포넌트의 상태는 언마운트되면 저절로 정리된다. 밖에 둔 상태는 그렇지 않다. 컴포넌트에 의존하지 않는 대신, **생명주기의 시작과 끝을 직접 정해야 한다.**
+
+|         | 정해야 하는 것                      | 정하지 않으면                        |
+| ------- | ----------------------------------- | ------------------------------------ |
+| 시작    | 이미 진행 중일 때 또 시작해도 되는가 | 같은 파일을 두 번 올린다             |
+| 끝      | 사용자가 그만두면 어떻게 되는가     | 업로드를 멈출 방법이 없다            |
+| 끝난 뒤 | 결과를 언제 지우는가                | 지난 업로드의 `100%`가 계속 보인다   |
+
+```ts title="uploadService.ts" {6,14,19-24}
+let controller: AbortController | null = null;
+
+export const uploadService = {
+  // getProgress와 subscribe는 그대로다
+  async upload(file: File) {
+    if (controller) return; // 시작: 이미 진행 중이면 다시 시작하지 않는다
+    controller = new AbortController();
+    setProgress(0);
+
+    try {
+      const { signal } = controller;
+      await uploadFile(file, { onProgress: setProgress, signal });
+    } catch {
+      setProgress(null); // 끝: 실패하거나 취소하면 처음으로 되돌린다
+    } finally {
+      controller = null;
+    }
+  },
+  cancel() {
+    controller?.abort();
+  },
+  reset() {
+    if (!controller) setProgress(null); // 끝난 뒤: 결과를 지운다
+  },
+};
+```
+
+실제로는 실패했다는 사실도 화면에 알려야 하므로, 진행률과 함께 성공과 실패를 나타내는 상태도 필요하다.
+
+### 새로고침하면 어떻게 될까?
+
+컴포넌트보다 오래 산다고 해서 영원히 사는 것은 아니다. 새로고침하거나 탭을 닫으면 모듈의 변수도 사라지고, 진행 중이던 업로드도 중단된다.
+
+결제처럼 결과가 중요한 일은 서버에 남은 기록을 다시 확인해야 한다. 이때 상태의 주인은 브라우저가 아니라 **서버**다.
+
+서버 렌더링을 한다면 한 가지를 더 주의해야 한다. 서버에서는 모듈의 변수를 여러 요청이 공유할 수 있으므로, 사용자별 상태를 담지 않아야 한다.
+
+## 수명으로 상태 구분하기
+
+![앞쪽 테이블에는 커피잔이 놓여 있고, 건너편 카운터에는 완료 표시가 있는 주문표가 걸려 있다](./images/8-state-lifetime.webp)
+
+상태를 어디에 둘지 고민할 때는 "어디에서 쓰는가"를 먼저 묻기 쉽다. 업로드 진행률에서는 **언제까지 살아야 하는가**를 먼저 물어야 했다.
+
+| 상태          | 예시             | 언제까지 살아야 하는가              | 두는 곳                 |
+| ------------- | ---------------- | ----------------------------------- | ----------------------- |
+| 지역 상태     | 모달 열림 여부   | 컴포넌트가 화면에 있는 동안         | `useState`              |
+| 폼 상태       | 작성 중인 입력값 | 제출하거나 그만둘 때까지            | 폼을 가진 컴포넌트      |
+| URL 상태      | 검색어, 필터     | 새로고침하거나 공유한 뒤에도        | 주소                    |
+| 서버 상태     | 게시글, 결제 결과 | 브라우저를 닫은 뒤에도              | 서버 (화면에는 캐시)    |
+| **작업 상태** | 업로드 진행률    | 작업이 끝나고 결과를 확인할 때까지  | 컴포넌트 밖의 store     |
+
+상태가 필요 이상으로 오래 살아도 문제가 된다. 모달의 입력값을 컴포넌트 밖에 두면, 모달을 닫았다가 다시 열어도 지난번에 입력한 값이 그대로 남는다. 컴포넌트에 두었다면 언마운트될 때 사라졌을 값을 직접 지워야 한다.
+
+그래서 여러 컴포넌트에서 쓴다거나 props로 넘기기 번거롭다는 것만으로는 상태를 밖으로 옮길 이유가 충분하지 않다. 옮기는 순간 상태의 수명도 함께 바뀌기 때문이다.
+
+컴포넌트보다 오래 살아야 하는 상태는 컴포넌트 밖에 둔다. 컴포넌트와 함께 사라져도 되는 상태는 컴포넌트에 둔다.
+
+**상태의 자리를 정하는 것은 그 상태의 수명이다.**
